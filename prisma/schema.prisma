@@ -1,0 +1,402 @@
+// ──────────────────────────────────────────────
+// Peth Backend — Prisma Schema
+// ──────────────────────────────────────────────
+// Provider is "sqlite" for local development.
+// For production, change to "postgresql" and set
+// DATABASE_URL to a PostgreSQL connection string.
+// ──────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ── User / Admin ──
+model User {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         String    @default("ADMIN") // ADMIN | EDITOR | (extensible)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ── Profile (singleton) ──
+model Profile {
+  id                  String   @id @default(uuid())
+  name                String   @default("[YOUR NAME]")
+  shortName           String   @default("Peth")
+  role                String   @default("Graphic Designer")
+  secondaryRole       String   @default("Web UI/UX Designer")
+  bio                 String   @default("")
+  shortBio            String   @default("")
+  personalStatement   String   @default("")
+  intro               String   @default("")
+  tagline             String   @default("")
+  philosophy          String   @default("")
+  location            String   @default("[YOUR LOCATION]")
+  email               String   @default("[YOUR EMAIL]")
+  phone               String   @default("[YOUR PHONE]")
+  profileImageMediaId String?
+  cvMediaId           String?
+  yearsExperience     String   @default("3")
+  projectCount        String   @default("80")
+  availabilityStatus  String   @default("available") // available | busy | unavailable
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+// ── Social Links ──
+model SocialLink {
+  id        String   @id @default(uuid())
+  platform  String   // linkedin | behance | instagram | dribbble | etc.
+  label     String
+  url       String
+  icon      String?
+  sortOrder Int      @default(0)
+  published Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([published])
+}
+
+// ── Categories ──
+model Category {
+  id              String   @id @default(uuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  thumbnailMediaId String?
+  sortOrder       Int      @default(0)
+  published       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  projects Project[]
+
+  @@index([slug])
+  @@index([published])
+  @@index([sortOrder])
+}
+
+// ── Tags ──
+model Tag {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  slug      String    @unique
+  createdAt DateTime  @default(now())
+
+  projects ProjectTag[]
+
+  @@index([slug])
+}
+
+// ── Tools ──
+model Tool {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  icon      String?
+  published Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projects ProjectTool[]
+
+  @@index([published])
+}
+
+// ── Projects ──
+model Project {
+  id              String    @id @default(uuid())
+  title           String
+  slug            String    @unique
+  categoryId      String?
+  shortDescription String?
+  description     String    @default("")
+  client          String?
+  campaign        String?
+  industry        String?
+  year            String?
+  role            String?
+  duration        String?
+  projectUrl      String?
+  featured        Boolean   @default(false)
+  published       Boolean   @default(false)
+  homepageDisplay Boolean   @default(false)
+  sortOrder       Int       @default(0)
+  gridSpan        String    @default("normal") // large | wide | tall | normal
+  tone            Float     @default(0.5) // 0-1, drives placeholder gradient
+  coverMediaId    String?
+  seoTitle        String?
+  seoDescription  String?
+  seoImage        String?
+  publishedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  category    Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  coverMedia  Media?        @relation("ProjectCoverMedia", fields: [coverMediaId], references: [id], onDelete: SetNull)
+  media       Media[]
+  caseStudy   CaseStudy?
+  tags        ProjectTag[]
+  tools       ProjectTool[]
+  slugHistory SlugHistory[]
+
+  @@index([slug])
+  @@index([published])
+  @@index([featured])
+  @@index([categoryId])
+  @@index([year])
+  @@index([createdAt])
+  @@index([sortOrder])
+  @@index([homepageDisplay])
+}
+
+model ProjectTag {
+  projectId String
+  tagId    String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, tagId])
+  @@index([tagId])
+}
+
+model ProjectTool {
+  projectId String
+  toolId   String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tool    Tool    @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, toolId])
+  @@index([toolId])
+}
+
+// ── Slug History (for redirects) ──
+model SlugHistory {
+  id        String   @id @default(uuid())
+  projectId String
+  slug      String
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([slug])
+  @@index([projectId])
+}
+
+// ── Media ──
+model Media {
+  id              String   @id @default(uuid())
+  projectId       String?
+  type            String   @default("IMAGE") // IMAGE | VIDEO | GIF | DOCUMENT
+  mimeType        String
+  originalFilename String
+  storageKey      String
+  url             String
+  thumbnailUrl    String?
+  width           Int?
+  height          Int?
+  duration        Float?
+  fileSize        Int
+  caption         String?
+  altText         String?
+  sortOrder       Int      @default(0)
+  isCover         Boolean  @default(false)
+  published       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  coverFor   Project[] @relation("ProjectCoverMedia")
+
+  @@index([projectId])
+  @@index([sortOrder])
+  @@index([isCover])
+}
+
+// ── Case Study (1:1 with Project) ──
+model CaseStudy {
+  id            String   @id @default(uuid())
+  projectId     String   @unique
+  overview      String?
+  problem       String?
+  research      String?
+  userPersona   String?
+  userJourney   String?
+  wireframes    String?
+  designProcess String?
+  finalDesign   String?
+  prototypeUrl  String?
+  results       String?
+  lessonsLearned String?
+  // Structured sections stored as JSON string (SQLite-compatible)
+  sections      String   @default("[]")
+  sortOrder     Int      @default(0)
+  published     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ── Services ──
+model Service {
+  id          String   @id @default(uuid())
+  number      String   @default("01")
+  title       String
+  description String   @default("")
+  icon        String?
+  sortOrder   Int      @default(0)
+  published   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  @@index([published])
+  @@index([sortOrder])
+}
+
+// ── Skills / Tools (for the "Tools I Use" section) ──
+model Skill {
+  id              String   @id @default(uuid())
+  name            String
+  icon            String?
+  level           Int?     // 0-100
+  yearsExperience Int?
+  sortOrder       Int      @default(0)
+  published       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([published])
+  @@index([sortOrder])
+}
+
+// ── Design Process Steps ──
+model DesignProcessStep {
+  id          String   @id @default(uuid())
+  number      String   @default("01")
+  title       String
+  description String   @default("")
+  icon        String?
+  image       String?
+  sortOrder   Int      @default(0)
+  published   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published])
+  @@index([sortOrder])
+}
+
+// ── Testimonials ──
+model Testimonial {
+  id         String   @id @default(uuid())
+  clientName String
+  position   String?
+  company    String?
+  photo      String?
+  testimonial String  @default("")
+  rating     Int      @default(5)
+  sortOrder  Int      @default(0)
+  published  Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  deletedAt  DateTime?
+
+  @@index([published])
+  @@index([sortOrder])
+}
+
+// ── Settings (singleton) ──
+model Settings {
+  id                  String   @id @default(uuid())
+  siteTitle           String   @default("[YOUR NAME] — Portfolio")
+  siteDescription     String   @default("")
+  logo                String?
+  favicon             String?
+  defaultSeoTitle     String   @default("")
+  defaultSeoDescription String  @default("")
+  defaultSeoImage     String?
+  footerText          String?
+  contactEmail        String?
+  contactPhone        String?
+  contactLocation     String?
+  availabilityText    String?
+  copyrightText       String?
+  googleAnalyticsId   String?
+  socialSharingImage  String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+// ── Contact Messages ──
+model ContactMessage {
+  id        String   @id @default(uuid())
+  name      String
+  email     String
+  subject   String?
+  message   String
+  status    String   @default("NEW") // NEW | READ | ARCHIVED
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ── Audit Log ──
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  metadata  String?  // JSON string
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([entity])
+  @@index([action])
+  @@index([createdAt])
+}
