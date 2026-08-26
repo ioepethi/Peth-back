@@ -10,18 +10,13 @@ import { initPrisma } from "./database/prisma.js";
 // ── Worker environment bindings ──
 
 export interface Env {
-  // Static assets binding (Cloudflare Workers Assets)
   ASSETS: { fetch: typeof fetch };
-  // Database (Supabase PostgreSQL via DATABASE_URL secret)
   DATABASE_URL: string;
-  // Supabase Storage
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
   SUPABASE_STORAGE_BUCKET: string;
-  // JWT
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
-  // App config
   NODE_ENV: string;
   FRONTEND_URL: string;
   JWT_ACCESS_EXPIRES: string;
@@ -35,39 +30,24 @@ export interface Env {
   STORAGE_PUBLIC_BASE_URL: string;
 }
 
+// ── Store ASSETS binding globally for Express catch-all ──
+
+let assetsBinding: { fetch: typeof fetch } | null = null;
+
+export function getAssetsBinding() {
+  return assetsBinding;
+}
+
 // ── Initialize Express app ──
 
 const PORT = 3000;
 
-// Initialize Prisma with the DATABASE_URL from env
 initPrisma((env as any).DATABASE_URL);
+assetsBinding = (env as any).ASSETS;
 
-// Create the Express app and start listening
 const app = await createApp();
 const server = app.listen(PORT);
 
-// Export the Workers handler
-// The assets binding serves static files (frontend) for non-API routes.
-// API routes (/api/*, /health, /login, /dashboard) are handled by Express.
-// httpServerHandler bridges Workers requests to the Node.js HTTP server.
-export default {
-  fetch(request: Request, _env: Env): Response | Promise<Response> {
-    const url = new URL(request.url);
-    const path = url.pathname;
-
-    // Routes handled by Express (API + dashboard pages)
-    const isApiRoute =
-      path.startsWith("/api/") ||
-      path === "/health" ||
-      path === "/login" ||
-      path === "/dashboard";
-
-    if (isApiRoute) {
-      // Let httpServerHandler handle it via Express
-      return (httpServerHandler(server as any) as any).fetch(request, _env as any);
-    }
-
-    // Everything else → serve static assets (frontend)
-    return (env as any).ASSETS.fetch(request);
-  },
-};
+// Export httpServerHandler as default — it handles ALL requests via Express
+// Express has a catch-all that forwards non-API routes to the ASSETS binding
+export default httpServerHandler(server as any);

@@ -1067,6 +1067,67 @@ if (getToken()) showDashboard(); else showLogin();
 
   app.use("/api/v1", v1);
 
+  // ── Serve static frontend assets for non-API routes ──
+  // On Cloudflare Workers, the ASSETS binding serves the Next.js static export.
+  // In local Node.js dev, this is skipped (no ASSETS binding).
+  app.use(async (req, res, next) => {
+    // Skip API routes and dashboard pages — those are handled by Express
+    if (req.path.startsWith("/api/") || req.path === "/health" || req.path === "/login" || req.path === "/dashboard") {
+      return next();
+    }
+
+    // Try to serve from the ASSETS binding (Workers)
+    const { getAssetsBinding } = await import("./worker.js");
+    const assets = getAssetsBinding();
+    if (!assets) {
+      return next(); // No assets binding in local dev — fall through to 404
+    }
+
+    try {
+      // Build a Web Request from the Express request
+      const url = new URL(req.originalUrl || req.url, `http://${req.headers.host || "localhost"}`);
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers)) {
+        if (value) headers.set(key, Array.isArray(value) ? value.join(",") : value);
+      }
+      const assetRequest = new Request(url.toString(), {
+        method: req.method,
+        headers,
+      });
+
+      const assetResponse = await assets.fetch(assetRequest);
+
+      // If the asset exists, stream it back to Express
+      if (assetResponse.status === 200 || assetResponse.status === 304) {
+        // Copy headers
+        assetResponse.headers.forEach((value, key) => {
+          res.setHeader(key, value);
+        });
+        res.status(assetResponse.status);
+        const body = await assetResponse.arrayBuffer();
+        return res.send(Buffer.from(body));
+      }
+
+      // If asset not found, return the 404 HTML page from assets (SPA mode)
+      if (assetResponse.status === 404) {
+        const body = await assetResponse.arrayBuffer();
+        if (body.byteLength > 0) {
+          res.status(404);
+          assetResponse.headers.forEach((value, key) => {
+            res.setHeader(key, value);
+          });
+          return res.send(Buffer.from(body));
+        }
+      }
+
+      // Fall through to Express 404 handler
+      next();
+    } catch (err) {
+      console.error("[ASSETS] Error serving static file:", err);
+      next();
+    }
+  });
+
   // ── 404 + error handling ──
   app.use(notFoundHandler);
   app.use(errorHandler);
