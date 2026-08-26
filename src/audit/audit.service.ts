@@ -15,7 +15,7 @@ export async function logAudit(
         action,
         entity: entity ?? null,
         entityId: entityId ?? null,
-        metadata: metadata ? JSON.stringify(metadata) : null,
+        metadata: metadata ? (metadata as any) : null,
         ipAddress: req.ip ?? null,
         userAgent: req.get("user-agent") ?? null,
       },

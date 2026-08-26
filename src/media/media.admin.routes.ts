@@ -142,7 +142,7 @@ router.post(
               mimeType: type,
               originalFilename: name,
               storageKey: uploaded.storageKey,
-              url: `/api/v1/media/${uploaded.storageKey}/file`,
+              url: uploaded.url,
               thumbnailUrl: uploaded.thumbnailUrl ?? null,
               width: uploaded.width ?? null,
               height: uploaded.height ?? null,
@@ -150,7 +150,6 @@ router.post(
               sortOrder: 0,
               isCover: false,
               published: true,
-              fileData: uploaded.fileData ? { create: { data: uploaded.fileData } } : undefined,
             },
           });
 

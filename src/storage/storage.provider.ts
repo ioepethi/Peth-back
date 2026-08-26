@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from "uuid";
+import { createClient } from "@supabase/supabase-js";
 import { config } from "../config/env.js";
 
 export interface UploadResult {
@@ -54,6 +55,8 @@ export function createStorageProvider(): StorageProvider {
   }
   const provider = config.storage.provider.toLowerCase();
   switch (provider) {
+    case "supabase":
+      return new SupabaseStorageProvider();
     case "d1":
     case "base64":
       return new D1StorageProvider();
@@ -67,7 +70,82 @@ export function createStorageProvider(): StorageProvider {
       }
       return new D1StorageProvider();
     default:
-      return new D1StorageProvider();
+      return new SupabaseStorageProvider();
+  }
+}
+
+// ── Supabase storage provider ──
+
+class SupabaseStorageProvider implements StorageProvider {
+  private supabase: ReturnType<typeof createClient>;
+  private bucket: string;
+  private publicBaseUrl: string;
+
+  constructor() {
+    const url = process.env.SUPABASE_URL || (config as any).storage?.supabaseUrl || "";
+    const serviceKey = process.env.SUPABASE_SERVICE_KEY || (config as any).storage?.supabaseServiceKey || "";
+    this.bucket = process.env.SUPABASE_STORAGE_BUCKET || (config as any).storage?.supabaseBucket || "peth-media";
+    this.publicBaseUrl = process.env.STORAGE_PUBLIC_BASE_URL || config.storage.publicBaseUrl;
+
+    if (!url || !serviceKey) {
+      throw new Error("Supabase storage requires SUPABASE_URL and SUPABASE_SERVICE_KEY env vars");
+    }
+
+    this.supabase = createClient(url, serviceKey, {
+      auth: { persistSession: false },
+    });
+  }
+
+  async save(
+    file: ArrayBuffer | Uint8Array,
+    filename: string,
+    mimeType: string,
+    _options?: { generateThumbnail?: boolean }
+  ): Promise<UploadResult> {
+    const ext = mimeToExt(mimeType) || extractExt(filename);
+    const id = uuidv4();
+    const year = new Date().getFullYear();
+    const month = String(new Date().getMonth() + 1).padStart(2, "0");
+    const storageKey = `${year}/${month}/${id}${ext}`;
+
+    const data = file instanceof ArrayBuffer ? new Uint8Array(file) : file;
+
+    const { error } = await this.supabase.storage
+      .from(this.bucket)
+      .upload(storageKey, data as any, {
+        contentType: mimeType,
+        upsert: false,
+      });
+
+    if (error) {
+      throw new Error(`Supabase upload failed: ${error.message}`);
+    }
+
+    const url = this.getPublicUrl(storageKey);
+
+    return {
+      storageKey,
+      url,
+      thumbnailUrl: undefined,
+      width: undefined,
+      height: undefined,
+      fileSize: data.byteLength,
+      mimeType,
+      originalFilename: filename,
+    };
+  }
+
+  async delete(storageKey: string): Promise<void> {
+    const { error } = await this.supabase.storage
+      .from(this.bucket)
+      .remove([storageKey]);
+    if (error) {
+      console.error(`[STORAGE] Supabase delete failed: ${error.message}`);
+    }
+  }
+
+  getPublicUrl(storageKey: string): string {
+    return `${this.publicBaseUrl}/${storageKey}`;
   }
 }
 

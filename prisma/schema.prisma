@@ -1,10 +1,7 @@
 // ──────────────────────────────────────────────
 // Peth Backend — Prisma Schema
 // ──────────────────────────────────────────────
-// Uses SQLite provider for both local dev and
-// Cloudflare D1 (which is SQLite-based).
-// The D1 adapter is used in production via
-// @prisma/adapter-d1.
+// Uses PostgreSQL provider with Supabase.
 // ──────────────────────────────────────────────
 
 generator client {
@@ -13,7 +10,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -274,8 +271,8 @@ model CaseStudy {
   prototypeUrl  String?
   results       String?
   lessonsLearned String?
-  // Structured sections stored as JSON string (SQLite-compatible)
-  sections      String   @default("[]")
+  // Structured sections stored as JSON
+  sections      Json     @default("[]")
   sortOrder     Int      @default(0)
   published     Boolean  @default(true)
   createdAt     DateTime @default(now())
@@ -399,7 +396,7 @@ model AuditLog {
   action    String
   entity    String?
   entityId  String?
-  metadata  String?  // JSON string
+  metadata  Json?
   ipAddress String?
   userAgent String?
   createdAt DateTime @default(now())

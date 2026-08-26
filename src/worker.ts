@@ -5,16 +5,21 @@ import { env } from "cloudflare:workers";
 import { httpServerHandler } from "cloudflare:node";
 import express from "express";
 import { createApp } from "./main.js";
-import { initPrismaFromD1 } from "./database/prisma.js";
-import { initR2Storage } from "./storage/index.js";
+import { initPrisma } from "./database/prisma.js";
 
 // ── Worker environment bindings ──
 
 export interface Env {
-  DB: any;
-  MEDIA_BUCKET?: any;
+  // Database (Supabase PostgreSQL via DATABASE_URL secret)
+  DATABASE_URL: string;
+  // Supabase Storage
+  SUPABASE_URL: string;
+  SUPABASE_SERVICE_KEY: string;
+  SUPABASE_STORAGE_BUCKET: string;
+  // JWT
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
+  // App config
   NODE_ENV: string;
   FRONTEND_URL: string;
   JWT_ACCESS_EXPIRES: string;
@@ -24,21 +29,17 @@ export interface Env {
   LOGIN_RATE_LIMIT_MAX: string;
   CONTACT_RATE_LIMIT_MAX: string;
   MAX_FILE_SIZE_MB: string;
+  STORAGE_PROVIDER: string;
   STORAGE_PUBLIC_BASE_URL: string;
 }
 
-// ── Initialize Express app with Worker bindings ──
+// ── Initialize Express app ──
 
 const PORT = 3000;
 
-// Initialize Prisma with D1 binding
+// Initialize Prisma with the DATABASE_URL from env
 // env from cloudflare:workers gives access to bindings at module load time
-initPrismaFromD1(env.DB as any);
-
-// Initialize R2 storage if binding exists (optional — falls back to D1 base64 storage)
-if ((env as any).MEDIA_BUCKET) {
-  initR2Storage((env as any).MEDIA_BUCKET);
-}
+initPrisma((env as any).DATABASE_URL);
 
 // Create the Express app and start listening
 // httpServerHandler will bridge Workers requests to this Node.js HTTP server

@@ -37,7 +37,7 @@ router.get(
 
     const data = logs.map((log) => ({
       ...log,
-      metadata: log.metadata ? JSON.parse(log.metadata) : null,
+      metadata: log.metadata ?? null,
     }));
 
     return successWithPagination(res, data, paginationMeta(page, limit, total));

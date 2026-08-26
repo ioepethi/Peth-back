@@ -48,14 +48,18 @@ export const config = {
   },
 
   storage: {
-    provider: required("STORAGE_PROVIDER", "local"),
+    provider: required("STORAGE_PROVIDER", "supabase"),
     localDir: required("STORAGE_LOCAL_DIR", "uploads"),
     bucket: required("STORAGE_BUCKET"),
     region: required("STORAGE_REGION"),
     accessKey: required("STORAGE_ACCESS_KEY"),
     secretKey: required("STORAGE_SECRET_KEY"),
     endpoint: required("STORAGE_ENDPOINT"),
-    publicBaseUrl: required("STORAGE_PUBLIC_BASE_URL", "http://localhost:4000/uploads"),
+    publicBaseUrl: required("STORAGE_PUBLIC_BASE_URL", ""),
+    supabaseUrl: required("SUPABASE_URL"),
+    supabaseAnonKey: required("SUPABASE_ANON_KEY"),
+    supabaseServiceKey: required("SUPABASE_SERVICE_KEY"),
+    supabaseBucket: required("SUPABASE_STORAGE_BUCKET", "peth-media"),
   },
 
   email: {

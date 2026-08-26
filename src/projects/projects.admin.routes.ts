@@ -102,9 +102,9 @@ router.get(
       })),
       caseStudy: (project as any).caseStudy
         ? {
-            ...(project as any).caseStudy,
-            sections: JSON.parse((project as any).caseStudy.sections || "[]"),
-          }
+          ...(project as any).caseStudy,
+          sections: (project as any).caseStudy.sections ?? [],
+        }
         : null,
     };
 
@@ -302,23 +302,23 @@ router.post(
           : undefined,
         caseStudy: original.caseStudy
           ? {
-              create: {
-                overview: original.caseStudy.overview,
-                problem: original.caseStudy.problem,
-                research: original.caseStudy.research,
-                userPersona: original.caseStudy.userPersona,
-                userJourney: original.caseStudy.userJourney,
-                wireframes: original.caseStudy.wireframes,
-                designProcess: original.caseStudy.designProcess,
-                finalDesign: original.caseStudy.finalDesign,
-                prototypeUrl: original.caseStudy.prototypeUrl,
-                results: original.caseStudy.results,
-                lessonsLearned: original.caseStudy.lessonsLearned,
-                sections: original.caseStudy.sections,
-                sortOrder: original.caseStudy.sortOrder,
-                published: false,
-              },
-            }
+            create: {
+              overview: original.caseStudy.overview,
+              problem: original.caseStudy.problem,
+              research: original.caseStudy.research,
+              userPersona: original.caseStudy.userPersona,
+              userJourney: original.caseStudy.userJourney,
+              wireframes: original.caseStudy.wireframes,
+              designProcess: original.caseStudy.designProcess,
+              finalDesign: original.caseStudy.finalDesign,
+              prototypeUrl: original.caseStudy.prototypeUrl,
+              results: original.caseStudy.results,
+              lessonsLearned: original.caseStudy.lessonsLearned,
+              sections: original.caseStudy.sections as any,
+              sortOrder: original.caseStudy.sortOrder,
+              published: false,
+            },
+          }
           : undefined,
       },
       include: {

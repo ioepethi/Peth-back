@@ -208,7 +208,7 @@ router.get(
       caseStudy: project.caseStudy
         ? {
           ...project.caseStudy,
-          sections: JSON.parse(project.caseStudy.sections || "[]"),
+          sections: project.caseStudy.sections ?? [],
         }
         : null,
       related: related.map(mapProject),

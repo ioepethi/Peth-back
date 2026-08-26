@@ -1,54 +1,42 @@
 import { PrismaClient } from "@prisma/client";
-import { PrismaD1 } from "@prisma/adapter-d1";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
+import { config } from "../config/env.js";
 
-// ── Lazy Prisma client for Cloudflare Workers + D1 ──
+// ── Prisma client for Supabase PostgreSQL with Driver Adapter ──
 //
-// On Workers, the D1 binding (env.DB) is only available
-// inside the fetch handler. We initialize the Prisma client
-// once per Worker invocation via `initPrisma(env.DB)`.
-//
-// For local development (Node.js), we fall back to a
-// standard PrismaClient with a SQLite file URL.
+// Uses @prisma/adapter-pg to work on Cloudflare Workers (edge runtime).
+// The pg Pool connects via TCP using nodejs_compat_v2.
 
 let prismaInstance: PrismaClient | null = null;
-
-type D1Like = {
-  prepare: (sql: string) => unknown;
-  batch: (stmts: unknown[]) => unknown;
-  exec: (sql: string) => unknown;
-};
+let pool: Pool | null = null;
 
 /**
- * Initialize Prisma with a D1 binding (Workers).
- * Called from the Worker fetch handler on each cold start.
+ * Initialize Prisma with a PostgreSQL connection string.
+ * Uses the PrismaPg driver adapter for Workers compatibility.
  */
-export function initPrismaFromD1(d1Binding: D1Like): PrismaClient {
+export function initPrisma(databaseUrl?: string): PrismaClient {
   if (prismaInstance) return prismaInstance;
-  const adapter = new PrismaD1(d1Binding as any);
+
+  const url = databaseUrl || process.env.DATABASE_URL || config.databaseUrl;
+
+  // Create a connection pool
+  pool = new Pool({ connectionString: url, max: 1 });
+
+  // Create the Prisma client with the PG adapter
+  const adapter = new PrismaPg(pool as any);
   prismaInstance = new PrismaClient({ adapter } as any);
-  return prismaInstance;
-}
 
-/**
- * Initialize Prisma with a standard connection string (Node.js dev).
- */
-export function initPrismaLocal(databaseUrl: string): PrismaClient {
-  if (prismaInstance) return prismaInstance;
-  prismaInstance = new PrismaClient({
-    datasources: { db: { url: databaseUrl } },
-  });
   return prismaInstance;
 }
 
 /**
  * Get the current Prisma client instance.
- * Throws if not initialized.
+ * Auto-initializes if not yet initialized (uses DATABASE_URL from env).
  */
 export function getPrisma(): PrismaClient {
   if (!prismaInstance) {
-    throw new Error(
-      "Prisma client not initialized. Call initPrismaFromD1(env.DB) or initPrismaLocal(url) first."
-    );
+    return initPrisma();
   }
   return prismaInstance;
 }
@@ -68,11 +56,24 @@ export const prisma = new Proxy({} as PrismaClient, {
 
 /**
  * Disconnect the Prisma client (for graceful shutdown in Node.js).
- * On Workers, this is a no-op.
  */
 export async function disconnectPrisma(): Promise<void> {
   if (prismaInstance) {
     await prismaInstance.$disconnect();
     prismaInstance = null;
   }
+  if (pool) {
+    await pool.end();
+    pool = null;
+  }
+}
+
+// ── Backward compatibility stubs ──
+
+export function initPrismaFromD1(_d1Binding: any): PrismaClient {
+  return initPrisma();
+}
+
+export function initPrismaLocal(databaseUrl: string): PrismaClient {
+  return initPrisma(databaseUrl);
 }

@@ -18,24 +18,15 @@
     "RATE_LIMIT_MAX": "300",
     "LOGIN_RATE_LIMIT_MAX": "10",
     "CONTACT_RATE_LIMIT_MAX": "5",
-    "MAX_FILE_SIZE_MB": "1",
-    "STORAGE_PROVIDER": "d1",
-    "STORAGE_PUBLIC_BASE_URL": "https://peth-backend.joepethdelpuerto.workers.dev"
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "peth-portfolio",
-      "database_id": "a3121001-63d9-44e0-bf9b-d512d1b96ee6",
-      "migrations_dir": "prisma/migrations"
-    }
-  ],
-  // R2 not available — media stored as base64 in D1 (MediaData table)
-  // To enable R2 later: uncomment the block below and remove the D1 storage provider
-  // "r2_buckets": [
-  //   {
-  //     "binding": "MEDIA_BUCKET",
-  //     "bucket_name": "peth-media"
-  //   }
-  // ]
+    "MAX_FILE_SIZE_MB": "10",
+    "STORAGE_PROVIDER": "supabase",
+    "SUPABASE_URL": "https://zmhlvcvdzcpeanxksref.supabase.co",
+    "SUPABASE_STORAGE_BUCKET": "peth-media",
+    "STORAGE_PUBLIC_BASE_URL": "https://zmhlvcvdzcpeanxksref.supabase.co/storage/v1/object/public/peth-media"
+  }
+  // Secrets (set via `wrangler secret put`):
+  //   DATABASE_URL — PostgreSQL connection string
+  //   JWT_ACCESS_SECRET — JWT access token secret
+  //   JWT_REFRESH_SECRET — JWT refresh token secret
+  //   SUPABASE_SERVICE_KEY — Supabase service role key
 }
