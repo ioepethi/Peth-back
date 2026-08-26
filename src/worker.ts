@@ -10,6 +10,8 @@ import { initPrisma } from "./database/prisma.js";
 // ── Worker environment bindings ──
 
 export interface Env {
+  // Static assets binding (Cloudflare Workers Assets)
+  ASSETS: { fetch: typeof fetch };
   // Database (Supabase PostgreSQL via DATABASE_URL secret)
   DATABASE_URL: string;
   // Supabase Storage
@@ -38,13 +40,34 @@ export interface Env {
 const PORT = 3000;
 
 // Initialize Prisma with the DATABASE_URL from env
-// env from cloudflare:workers gives access to bindings at module load time
 initPrisma((env as any).DATABASE_URL);
 
 // Create the Express app and start listening
-// httpServerHandler will bridge Workers requests to this Node.js HTTP server
 const app = await createApp();
 const server = app.listen(PORT);
 
-// Export the Workers handler that bridges to the Express server
-export default httpServerHandler(server as any);
+// Export the Workers handler
+// The assets binding serves static files (frontend) for non-API routes.
+// API routes (/api/*, /health, /login, /dashboard) are handled by Express.
+// httpServerHandler bridges Workers requests to the Node.js HTTP server.
+export default {
+  fetch(request: Request, _env: Env): Response | Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    // Routes handled by Express (API + dashboard pages)
+    const isApiRoute =
+      path.startsWith("/api/") ||
+      path === "/health" ||
+      path === "/login" ||
+      path === "/dashboard";
+
+    if (isApiRoute) {
+      // Let httpServerHandler handle it via Express
+      return (httpServerHandler(server as any) as any).fetch(request, _env as any);
+    }
+
+    // Everything else → serve static assets (frontend)
+    return (env as any).ASSETS.fetch(request);
+  },
+};

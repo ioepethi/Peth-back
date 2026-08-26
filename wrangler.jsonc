@@ -9,9 +9,14 @@
   "observability": {
     "enabled": true
   },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
   "vars": {
     "NODE_ENV": "production",
-    "FRONTEND_URL": "https://peth.pages.dev",
+    "FRONTEND_URL": "https://peth-backend.joepethdelpuerto.workers.dev",
     "JWT_ACCESS_EXPIRES": "15m",
     "JWT_REFRESH_EXPIRES": "7d",
     "RATE_LIMIT_WINDOW_MS": "900000",

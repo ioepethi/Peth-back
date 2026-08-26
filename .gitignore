@@ -13,3 +13,4 @@ logs/*
 coverage/
 .wrangler/
 worker-configuration.d.ts
+public/
