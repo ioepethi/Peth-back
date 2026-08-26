@@ -244,10 +244,19 @@ model Media {
 
   project    Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
   coverFor   Project[] @relation("ProjectCoverMedia")
+  fileData   MediaData?
 
   @@index([projectId])
   @@index([sortOrder])
   @@index([isCover])
+}
+
+// ── Media Data (base64 file content, stored separately for performance) ──
+model MediaData {
+  mediaId String @id
+  data    String // base64-encoded file content
+
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 }
 
 // ── Case Study (1:1 with Project) ──

@@ -18,8 +18,9 @@
     "RATE_LIMIT_MAX": "300",
     "LOGIN_RATE_LIMIT_MAX": "10",
     "CONTACT_RATE_LIMIT_MAX": "5",
-    "MAX_FILE_SIZE_MB": "25",
-    "STORAGE_PUBLIC_BASE_URL": "https://pub-xxxx.r2.dev"
+    "MAX_FILE_SIZE_MB": "1",
+    "STORAGE_PROVIDER": "d1",
+    "STORAGE_PUBLIC_BASE_URL": "https://peth-backend.joepethdelpuerto.workers.dev"
   },
   "d1_databases": [
     {
@@ -29,8 +30,8 @@
       "migrations_dir": "prisma/migrations"
     }
   ],
-  // R2 bucket — uncomment after enabling R2 in Cloudflare Dashboard:
-  // https://dash.cloudflare.com/?to=/:account/r2
+  // R2 not available — media stored as base64 in D1 (MediaData table)
+  // To enable R2 later: uncomment the block below and remove the D1 storage provider
   // "r2_buckets": [
   //   {
   //     "binding": "MEDIA_BUCKET",

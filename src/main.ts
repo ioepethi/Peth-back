@@ -43,6 +43,7 @@ import settingsAdmin from "./settings/settings.admin.routes.js";
 import categoriesAdmin from "./categories/categories.admin.routes.js";
 import projectsAdmin from "./projects/projects.admin.routes.js";
 import mediaAdmin from "./media/media.admin.routes.js";
+import mediaPublic from "./media/media.routes.js";
 import servicesAdmin from "./services/services.admin.routes.js";
 import skillsAdmin from "./skills/skills.admin.routes.js";
 import testimonialsAdmin from "./testimonials/testimonials.admin.routes.js";
@@ -175,6 +176,7 @@ export async function createApp(): Promise<express.Application> {
   v1.use("/tags", tagsPublic);
   v1.use("/tools", toolsPublic);
   v1.use("/contact", contactPublic);
+  v1.use("/media", mediaPublic);
 
   // Admin routes (all under /api/v1/admin/*)
   const admin = express.Router();

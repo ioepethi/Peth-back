@@ -10,6 +10,8 @@ export interface UploadResult {
   fileSize: number;
   mimeType: string;
   originalFilename: string;
+  /** Base64-encoded file data (used by D1StorageProvider) */
+  fileData?: string;
 }
 
 export interface StorageProvider {
@@ -52,17 +54,63 @@ export function createStorageProvider(): StorageProvider {
   }
   const provider = config.storage.provider.toLowerCase();
   switch (provider) {
+    case "d1":
+    case "base64":
+      return new D1StorageProvider();
     case "local":
       return new LocalStorageProvider();
     case "s3":
     case "r2":
     case "cloudinary":
       if (!r2Bucket) {
-        console.warn(`[STORAGE] Provider "${provider}" requested but no R2 binding set — using local storage.`);
+        console.warn(`[STORAGE] Provider "${provider}" requested but no R2 binding set — using D1 base64 storage.`);
       }
-      return new LocalStorageProvider();
+      return new D1StorageProvider();
     default:
-      return new LocalStorageProvider();
+      return new D1StorageProvider();
+  }
+}
+
+// ── D1 base64 storage provider (stores files in the database) ──
+
+class D1StorageProvider implements StorageProvider {
+  async save(
+    file: ArrayBuffer | Uint8Array,
+    filename: string,
+    mimeType: string,
+    _options?: { generateThumbnail?: boolean }
+  ): Promise<UploadResult> {
+    const ext = mimeToExt(mimeType) || extractExt(filename);
+    const id = uuidv4();
+    const year = new Date().getFullYear();
+    const month = String(new Date().getMonth() + 1).padStart(2, "0");
+    const storageKey = `${year}/${month}/${id}${ext}`;
+
+    const data = file instanceof ArrayBuffer ? new Uint8Array(file) : file;
+    const base64 = uint8ArrayToBase64(data);
+    const url = this.getPublicUrl(storageKey);
+
+    return {
+      storageKey,
+      url,
+      thumbnailUrl: undefined,
+      width: undefined,
+      height: undefined,
+      fileSize: data.byteLength,
+      mimeType,
+      originalFilename: filename,
+      fileData: base64,
+    };
+  }
+
+  async delete(_storageKey: string): Promise<void> {
+    // Deletion handled by the media route (deletes MediaData row via Prisma)
+  }
+
+  getPublicUrl(storageKey: string): string {
+    // Files are served via the API endpoint: /api/v1/media/:id/file
+    // The storageKey is used as a reference; the actual URL uses the media ID
+    return `${config.storage.publicBaseUrl}/file/${storageKey}`;
   }
 }
 
@@ -88,9 +136,7 @@ class R2StorageProvider implements StorageProvider {
     const data = file instanceof ArrayBuffer ? file : new Uint8Array(file);
 
     await this.bucket.put(storageKey, data as any, {
-      httpMetadata: {
-        contentType: mimeType,
-      },
+      httpMetadata: { contentType: mimeType },
     });
 
     const url = this.getPublicUrl(storageKey);
@@ -98,7 +144,7 @@ class R2StorageProvider implements StorageProvider {
     return {
       storageKey,
       url,
-      thumbnailUrl: undefined, // Thumbnails handled by Cloudflare Images or client-side
+      thumbnailUrl: undefined,
       width: undefined,
       height: undefined,
       fileSize: data.byteLength,
@@ -109,7 +155,6 @@ class R2StorageProvider implements StorageProvider {
 
   async delete(storageKey: string): Promise<void> {
     await this.bucket.delete(storageKey);
-    // Also try to delete thumbnail variant
     const ext = extractExt(storageKey);
     const base = storageKey.slice(0, -ext.length);
     const thumbKey = `${base}_thumb.webp`;
@@ -132,7 +177,6 @@ class LocalStorageProvider implements StorageProvider {
   private publicBaseUrl: string;
 
   constructor() {
-    // Use dynamic import for fs/path to avoid issues on Workers
     this.baseDir = "";
     this.publicBaseUrl = config.storage.publicBaseUrl;
   }
@@ -236,4 +280,16 @@ function mimeToExt(mimeType: string): string {
 function extractExt(filename: string): string {
   const idx = filename.lastIndexOf(".");
   return idx >= 0 ? filename.slice(idx) : "";
+}
+
+function uint8ArrayToBase64(data: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(data).toString("base64");
+  }
+  // Fallback for environments without Buffer
+  let binary = "";
+  for (let i = 0; i < data.length; i++) {
+    binary += String.fromCharCode(data[i]);
+  }
+  return btoa(binary);
 }

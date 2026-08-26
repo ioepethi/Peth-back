@@ -31,9 +31,11 @@ export interface Env {
 
 const PORT = 3000;
 
-// Initialize Prisma and R2 before creating the Express app
+// Initialize Prisma with D1 binding
 // env from cloudflare:workers gives access to bindings at module load time
 initPrismaFromD1(env.DB as any);
+
+// Initialize R2 storage if binding exists (optional — falls back to D1 base64 storage)
 if ((env as any).MEDIA_BUCKET) {
   initR2Storage((env as any).MEDIA_BUCKET);
 }

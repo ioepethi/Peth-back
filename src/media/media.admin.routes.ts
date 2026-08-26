@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import Busboy from "busboy";
 import { prisma } from "../database/prisma.js";
 import { asyncHandler } from "../common/async-handler.js";
 import { success, created, successWithPagination, parsePagination, paginationMeta } from "../common/response.js";
@@ -94,76 +95,83 @@ function validateFile(filename: string, mimeType: string, size: number) {
 
 router.post(
   "/upload",
-  asyncHandler(async (req, res) => {
+  (req, res, next) => {
     const contentType = req.get("content-type") || "";
-
     if (!contentType.includes("multipart/form-data")) {
-      throw new BadRequestError("Content-Type must be multipart/form-data for file uploads.");
+      return next(new BadRequestError("Content-Type must be multipart/form-data for file uploads."));
     }
 
-    // On Workers, the request body is a Web ReadableStream that supports formData().
-    // Express's req object doesn't expose this directly, so we use the raw Request.
-    // The Worker entry point attaches the original Request to req.rawRequest.
-    const rawRequest = (req as any).rawRequest as Request | undefined;
+    const bb = Busboy({ headers: req.headers as any, limits: { fileSize: maxFileSize } });
+    const files: { name: string; type: string; data: Buffer[] }[] = [];
+    let projectId: string | null = null;
 
-    if (!rawRequest || typeof rawRequest.formData !== "function") {
-      throw new BadRequestError("File upload not supported in this environment. Expected Web Request with formData().");
-    }
-
-    const formData = await rawRequest.formData();
-    const files: { file: File; name: string }[] = [];
-
-    for (const [key, value] of formData.entries()) {
-      if (key === "files" && value instanceof File) {
-        files.push({ file: value, name: value.name });
-      }
-    }
-
-    if (files.length === 0) {
-      throw new BadRequestError("No files uploaded. Use multipart/form-data with a 'files' field.");
-    }
-
-    const projectId = (formData.get("projectId") as string) || null;
-    const storageProvider = getStorageProvider();
-    const results: any[] = [];
-
-    for (const { file, name } of files) {
-      validateFile(name, file.type, file.size);
-
-      const arrayBuffer = await file.arrayBuffer();
-
-      const uploaded = await storageProvider.save(arrayBuffer, name, file.type, {
-        generateThumbnail: false,
+    bb.on("file", (_fieldname, file, info) => {
+      const { filename, mimeType } = info;
+      const chunks: Buffer[] = [];
+      file.on("data", (chunk: Buffer) => chunks.push(chunk));
+      file.on("end", () => {
+        files.push({ name: filename, type: mimeType, data: chunks });
       });
-
-      const media = await prisma.media.create({
-        data: {
-          projectId: projectId ?? null,
-          type: detectMediaType(file.type),
-          mimeType: file.type,
-          originalFilename: name,
-          storageKey: uploaded.storageKey,
-          url: uploaded.url,
-          thumbnailUrl: uploaded.thumbnailUrl ?? null,
-          width: uploaded.width ?? null,
-          height: uploaded.height ?? null,
-          fileSize: uploaded.fileSize,
-          sortOrder: 0,
-          isCover: false,
-          published: true,
-        },
-      });
-
-      results.push(mapMedia(media));
-    }
-
-    await logAudit(req, "UPLOAD_MEDIA", "Media", undefined, {
-      count: results.length,
-      projectId: projectId ?? null,
     });
 
-    return created(res, results, `${results.length} file(s) uploaded successfully`);
-  })
+    bb.on("field", (name, val) => {
+      if (name === "projectId") projectId = val;
+    });
+
+    bb.on("finish", async () => {
+      try {
+        if (files.length === 0) {
+          return next(new BadRequestError("No files uploaded. Use multipart/form-data with a 'files' field."));
+        }
+
+        const storageProvider = getStorageProvider();
+        const results: any[] = [];
+
+        for (const { name, type, data: chunks } of files) {
+          const buffer = Buffer.concat(chunks);
+          validateFile(name, type, buffer.length);
+
+          const uploaded = await storageProvider.save(buffer, name, type, {
+            generateThumbnail: false,
+          });
+
+          const media = await prisma.media.create({
+            data: {
+              projectId: projectId ?? null,
+              type: detectMediaType(type),
+              mimeType: type,
+              originalFilename: name,
+              storageKey: uploaded.storageKey,
+              url: `/api/v1/media/${uploaded.storageKey}/file`,
+              thumbnailUrl: uploaded.thumbnailUrl ?? null,
+              width: uploaded.width ?? null,
+              height: uploaded.height ?? null,
+              fileSize: uploaded.fileSize,
+              sortOrder: 0,
+              isCover: false,
+              published: true,
+              fileData: uploaded.fileData ? { create: { data: uploaded.fileData } } : undefined,
+            },
+          });
+
+          results.push(mapMedia(media));
+        }
+
+        await logAudit(req, "UPLOAD_MEDIA", "Media", undefined, {
+          count: results.length,
+          projectId: projectId ?? null,
+        });
+
+        return created(res, results, `${results.length} file(s) uploaded successfully`);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    bb.on("error", (err: Error) => next(err));
+
+    req.pipe(bb);
+  }
 );
 
 // ── List media ──
