@@ -1,7 +1,5 @@
 import { Router } from "express";
-import multer from "multer";
 import { z } from "zod";
-import path from "path";
 import { prisma } from "../database/prisma.js";
 import { asyncHandler } from "../common/async-handler.js";
 import { success, created, successWithPagination, parsePagination, paginationMeta } from "../common/response.js";
@@ -16,9 +14,7 @@ const router = Router();
 // All admin routes require auth + admin role
 router.use(authGuard, adminGuard);
 
-// ── Multer config ──
-
-const storage = multer.memoryStorage();
+// ── Allowed file types ──
 
 const ALLOWED_MIME_TYPES = [
   "image/jpeg", "image/png", "image/webp", "image/avif", "image/gif", "image/svg+xml",
@@ -33,23 +29,6 @@ const ALLOWED_EXTENSIONS = [
 ];
 
 const maxFileSize = config.upload.maxFileSizeMb * 1024 * 1024;
-
-const upload = multer({
-  storage,
-  limits: { fileSize: maxFileSize },
-  fileFilter: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const mimeOk = ALLOWED_MIME_TYPES.includes(file.mimetype);
-    const extOk = ALLOWED_EXTENSIONS.includes(ext);
-    if (!mimeOk || !extOk) {
-      cb(new InvalidFileTypeError(
-        `File type not allowed: ${file.mimetype} (${ext}). Allowed: images (jpg, png, webp, avif, gif, svg), video (mp4, webm, mov), documents (pdf)`
-      ));
-      return;
-    }
-    cb(null, true);
-  },
-});
 
 // ── Schemas ──
 
@@ -97,37 +76,72 @@ function mapMedia(m: any) {
   };
 }
 
-// ── Upload media ──
+function validateFile(filename: string, mimeType: string, size: number) {
+  const ext = "." + (filename.split(".").pop() || "").toLowerCase();
+  const mimeOk = ALLOWED_MIME_TYPES.includes(mimeType);
+  const extOk = ALLOWED_EXTENSIONS.includes(ext);
+  if (!mimeOk || !extOk) {
+    throw new InvalidFileTypeError(
+      `File type not allowed: ${mimeType} (${ext}). Allowed: images (jpg, png, webp, avif, gif, svg), video (mp4, webm, mov), documents (pdf)`
+    );
+  }
+  if (size > maxFileSize) {
+    throw new FileTooLargeError(`File "${filename}" exceeds max size of ${config.upload.maxFileSizeMb}MB`);
+  }
+}
+
+// ── Upload media (Workers-compatible: uses built-in FormData parsing) ──
 
 router.post(
   "/upload",
-  upload.array("files", 20),
   asyncHandler(async (req, res) => {
-    const files = req.files as Express.Multer.File[];
-    if (!files || files.length === 0) {
+    const contentType = req.get("content-type") || "";
+
+    if (!contentType.includes("multipart/form-data")) {
+      throw new BadRequestError("Content-Type must be multipart/form-data for file uploads.");
+    }
+
+    // On Workers, the request body is a Web ReadableStream that supports formData().
+    // Express's req object doesn't expose this directly, so we use the raw Request.
+    // The Worker entry point attaches the original Request to req.rawRequest.
+    const rawRequest = (req as any).rawRequest as Request | undefined;
+
+    if (!rawRequest || typeof rawRequest.formData !== "function") {
+      throw new BadRequestError("File upload not supported in this environment. Expected Web Request with formData().");
+    }
+
+    const formData = await rawRequest.formData();
+    const files: { file: File; name: string }[] = [];
+
+    for (const [key, value] of formData.entries()) {
+      if (key === "files" && value instanceof File) {
+        files.push({ file: value, name: value.name });
+      }
+    }
+
+    if (files.length === 0) {
       throw new BadRequestError("No files uploaded. Use multipart/form-data with a 'files' field.");
     }
 
-    const projectId = req.body.projectId || null;
+    const projectId = (formData.get("projectId") as string) || null;
     const storageProvider = getStorageProvider();
-
     const results: any[] = [];
 
-    for (const file of files) {
-      if (file.size > maxFileSize) {
-        throw new FileTooLargeError(`File "${file.originalname}" exceeds max size of ${config.upload.maxFileSizeMb}MB`);
-      }
+    for (const { file, name } of files) {
+      validateFile(name, file.type, file.size);
 
-      const uploaded = await storageProvider.save(file.buffer, file.originalname, file.mimetype, {
-        generateThumbnail: true,
+      const arrayBuffer = await file.arrayBuffer();
+
+      const uploaded = await storageProvider.save(arrayBuffer, name, file.type, {
+        generateThumbnail: false,
       });
 
       const media = await prisma.media.create({
         data: {
           projectId: projectId ?? null,
-          type: detectMediaType(file.mimetype),
-          mimeType: file.mimetype,
-          originalFilename: file.originalname,
+          type: detectMediaType(file.type),
+          mimeType: file.type,
+          originalFilename: name,
           storageKey: uploaded.storageKey,
           url: uploaded.url,
           thumbnailUrl: uploaded.thumbnailUrl ?? null,

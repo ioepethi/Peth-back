@@ -2,15 +2,24 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import morgan from "morgan";
-import rateLimit from "express-rate-limit";
+import { simpleRateLimit as rateLimit } from "./common/rate-limit.js";
 import path from "path";
 import { fileURLToPath } from "url";
 import { config } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./common/error-handler.js";
 import { prisma, disconnectPrisma } from "./database/prisma.js";
-import swaggerUi from "swagger-ui-express";
-import { swaggerSpec } from "./config/swagger.js";
+
+// Swagger UI only loaded in development (uses __dirname, not available on Workers)
+let swaggerUi: any = null;
+let swaggerSpec: any = null;
+if (config.isDevelopment) {
+  try {
+    swaggerUi = (await import("swagger-ui-express")).default;
+    swaggerSpec = (await import("./config/swagger.js")).swaggerSpec;
+  } catch {
+    // Swagger not available
+  }
+}
 
 // Public routes
 import authRoutes from "./auth/auth.routes.js";
@@ -44,8 +53,14 @@ import contactAdmin from "./contact/contact.admin.routes.js";
 import dashboardRoutes from "./dashboard/dashboard.routes.js";
 import auditRoutes from "./audit/audit.routes.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// __dirname fallback for Workers (used only in dev for static files)
+let __dirname = ".";
+try {
+  const __filename = fileURLToPath(import.meta.url);
+  __dirname = path.dirname(__filename);
+} catch {
+  // Workers: import.meta.url may not be a file:// URL
+}
 
 export async function createApp(): Promise<express.Application> {
   const app = express();
@@ -68,16 +83,22 @@ export async function createApp(): Promise<express.Application> {
   );
 
   // ── Body parsing ──
+  // httpServerHandler provides a real Node.js HTTP server, so express.json() works
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use(cookieParser());
 
   // ── Logging ──
-  app.use(
-    morgan(config.isProduction ? "combined" : "dev", {
-      skip: (req) => req.url === "/health",
-    })
-  );
+  // Custom logger (morgan uses `new Function()` which is disallowed on Workers)
+  app.use((req, res, next) => {
+    if (req.url === "/health") return next();
+    const start = Date.now();
+    res.on("finish", () => {
+      const duration = Date.now() - start;
+      console.log(`${req.method} ${req.url} ${res.statusCode} ${duration}ms`);
+    });
+    next();
+  });
 
   // ── Global rate limiter ──
   const globalLimiter = rateLimit({
@@ -90,17 +111,23 @@ export async function createApp(): Promise<express.Application> {
   });
   app.use("/api", globalLimiter);
 
-  // ── Static files for local storage ──
-  const uploadsDir = path.resolve(__dirname, "../", config.storage.localDir);
-  app.use(
-    `/${config.storage.localDir}`,
-    express.static(uploadsDir, {
-      maxAge: "1y",
-      setHeaders: (res) => {
-        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      },
-    })
-  );
+  // ── Static files for local storage (Node.js dev only) ──
+  if (config.isDevelopment) {
+    try {
+      const uploadsDir = path.resolve(__dirname, "../", config.storage.localDir);
+      app.use(
+        `/${config.storage.localDir}`,
+        express.static(uploadsDir, {
+          maxAge: "1y",
+          setHeaders: (res) => {
+            res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+          },
+        })
+      );
+    } catch {
+      // Static file serving not available (Workers)
+    }
+  }
 
   // ── Health check ──
   app.get("/health", async (_req, res) => {
@@ -120,14 +147,16 @@ export async function createApp(): Promise<express.Application> {
     }
   });
 
-  // ── API documentation (Swagger) ──
-  app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
-    customSiteTitle: "Peth Backend API Docs",
-  }));
-  app.get("/api/docs.json", (_req, res) => {
-    res.setHeader("Content-Type", "application/json");
-    res.send(swaggerSpec);
-  });
+  // ── API documentation (Swagger) — dev only, not available on Workers ──
+  if (swaggerUi && swaggerSpec) {
+    app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
+      customSiteTitle: "Peth Backend API Docs",
+    }));
+    app.get("/api/docs.json", (_req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      res.send(swaggerSpec);
+    });
+  }
 
   // ── API v1 routes ──
   const v1 = express.Router();
@@ -176,9 +205,15 @@ export async function createApp(): Promise<express.Application> {
   return app;
 }
 
-// ── Server bootstrap ──
+// ── Server bootstrap (Node.js only — not used on Cloudflare Workers) ──
+// The Worker entry point is src/worker.ts, which calls createApp() directly.
+// This main() function only runs when executing directly with `npm run dev`.
 
 async function main(): Promise<void> {
+  // For local dev, initialize Prisma with SQLite
+  const { initPrismaLocal } = await import("./database/prisma.js");
+  initPrismaLocal(config.databaseUrl);
+
   const app = await createApp();
 
   const server = app.listen(config.port, () => {
@@ -208,7 +243,21 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-main().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+// Only run main() when this file is the direct entry point (npm run dev / npm start).
+// When imported by the Worker (src/worker.ts), createApp() is called from the fetch handler.
+// We detect this by checking if import.meta.url matches the entry point.
+const isDirectEntry = (() => {
+  try {
+    const entry = process.argv[1];
+    return entry && (entry.endsWith("main.ts") || entry.endsWith("main.js") || entry.endsWith("dist/main.js"));
+  } catch {
+    return false;
+  }
+})();
+
+if (isDirectEntry) {
+  main().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

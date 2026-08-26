@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "peth-backend",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-08-25",
+  "compatibility_flags": [
+    "nodejs_compat_v2"
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "NODE_ENV": "production",
+    "FRONTEND_URL": "https://peth.pages.dev",
+    "JWT_ACCESS_EXPIRES": "15m",
+    "JWT_REFRESH_EXPIRES": "7d",
+    "RATE_LIMIT_WINDOW_MS": "900000",
+    "RATE_LIMIT_MAX": "300",
+    "LOGIN_RATE_LIMIT_MAX": "10",
+    "CONTACT_RATE_LIMIT_MAX": "5",
+    "MAX_FILE_SIZE_MB": "25",
+    "STORAGE_PUBLIC_BASE_URL": "https://pub-xxxx.r2.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "peth-portfolio",
+      "database_id": "a3121001-63d9-44e0-bf9b-d512d1b96ee6",
+      "migrations_dir": "prisma/migrations"
+    }
+  ],
+  // R2 bucket — uncomment after enabling R2 in Cloudflare Dashboard:
+  // https://dash.cloudflare.com/?to=/:account/r2
+  // "r2_buckets": [
+  //   {
+  //     "binding": "MEDIA_BUCKET",
+  //     "bucket_name": "peth-media"
+  //   }
+  // ]
+}

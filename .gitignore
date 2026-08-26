@@ -11,3 +11,5 @@ logs/*
 .env
 .DS_Store
 coverage/
+.wrangler/
+worker-configuration.d.ts

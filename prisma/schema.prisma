@@ -1,13 +1,15 @@
 // ──────────────────────────────────────────────
 // Peth Backend — Prisma Schema
 // ──────────────────────────────────────────────
-// Provider is "sqlite" for local development.
-// For production, change to "postgresql" and set
-// DATABASE_URL to a PostgreSQL connection string.
+// Uses SQLite provider for both local dev and
+// Cloudflare D1 (which is SQLite-based).
+// The D1 adapter is used in production via
+// @prisma/adapter-d1.
 // ──────────────────────────────────────────────
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {

@@ -1,6 +1,12 @@
 import dotenv from "dotenv";
 
-dotenv.config();
+// Load .env in local dev (no-op on Workers where env comes from bindings)
+// Don't override existing env vars (Workers sets them from wrangler.jsonc)
+try {
+  dotenv.config({ override: false });
+} catch {
+  // dotenv may not work on Workers — that's fine
+}
 
 function required(key: string, fallback = ""): string {
   const val = process.env[key] ?? fallback;
@@ -14,10 +20,16 @@ function requiredInt(key: string, fallback: number): number {
   return Number.isNaN(n) ? fallback : n;
 }
 
+// Detect if we're running on Cloudflare Workers (not Node.js)
+// Workers don't have `process.argv` or have a different `globalThis`
+const isCloudflareWorker = typeof (globalThis as any).caches !== "undefined" &&
+  typeof process !== "undefined" && (!process.argv || process.argv.length === 0);
+
 export const config = {
   nodeEnv: required("NODE_ENV", "development"),
-  isProduction: required("NODE_ENV", "development") === "production",
-  isDevelopment: required("NODE_ENV", "development") === "development",
+  isProduction: required("NODE_ENV", "development") === "production" || isCloudflareWorker,
+  isDevelopment: required("NODE_ENV", "development") === "development" && !isCloudflareWorker,
+  isCloudflareWorker,
   port: requiredInt("PORT", 4000),
 
   frontendUrl: required("FRONTEND_URL", "http://localhost:3000"),

@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import argon2 from "argon2";
+import bcrypt from "bcryptjs";
 import { exec } from "child_process";
 import { promisify } from "util";
 
@@ -44,7 +44,7 @@ export async function setupTestDb() {
   });
 
   // Create test admin user
-  const passwordHash = await argon2.hash("TestPass123!");
+  const passwordHash = await bcrypt.hash("TestPass123!", 10);
   await prisma.user.create({
     data: {
       name: "Test Admin",
@@ -123,7 +123,7 @@ export async function cleanupTestDb() {
   await prisma.user.deleteMany();
 
   // Re-create base data
-  const passwordHash = await argon2.hash("TestPass123!");
+  const passwordHash = await bcrypt.hash("TestPass123!", 10);
   await prisma.user.create({
     data: {
       name: "Test Admin",

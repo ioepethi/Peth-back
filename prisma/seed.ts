@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import argon2 from "argon2";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
@@ -12,7 +12,7 @@ async function main() {
   const adminEmail = "admin@peth-portfolio.local";
   const existingUser = await prisma.user.findFirst({ where: { email: adminEmail } });
   if (!existingUser) {
-    const passwordHash = await argon2.hash("ChangeMe123!");
+    const passwordHash = await bcrypt.hash("ChangeMe123!", 10);
     await prisma.user.create({
       data: {
         name: "Portfolio Admin",
@@ -550,12 +550,12 @@ async function main() {
         },
         caseStudy: p.caseStudy
           ? {
-              create: {
-                sections: JSON.stringify(p.caseStudy),
-                published: true,
-                sortOrder: 0,
-              },
-            }
+            create: {
+              sections: JSON.stringify(p.caseStudy),
+              published: true,
+              sortOrder: 0,
+            },
+          }
           : undefined,
       },
     });

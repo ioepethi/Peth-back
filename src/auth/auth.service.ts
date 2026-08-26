@@ -1,4 +1,4 @@
-import argon2 from "argon2";
+import bcrypt from "bcryptjs";
 import { prisma } from "../database/prisma.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "./jwt.js";
 import {
@@ -23,7 +23,7 @@ export async function login(email: string, password: string) {
     throw new UnauthorizedError("Account is disabled");
   }
 
-  const valid = await argon2.verify(user.passwordHash, password);
+  const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
     throw new UnauthorizedError("Invalid email or password");
   }
@@ -154,7 +154,7 @@ export async function changePassword(
   });
   if (!user) throw new UnauthorizedError("User not found");
 
-  const valid = await argon2.verify(user.passwordHash, currentPassword);
+  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
   if (!valid) {
     throw new BadRequestError("Current password is incorrect");
   }
@@ -163,7 +163,7 @@ export async function changePassword(
     throw new BadRequestError("New password must be at least 8 characters");
   }
 
-  const newHash = await argon2.hash(newPassword);
+  const newHash = await bcrypt.hash(newPassword, 10);
   await prisma.user.update({
     where: { id: user.id },
     data: { passwordHash: newHash },
@@ -191,7 +191,7 @@ export async function createUser(
     throw new ConflictError("Email already in use");
   }
 
-  const passwordHash = await argon2.hash(password);
+  const passwordHash = await bcrypt.hash(password, 10);
   return prisma.user.create({
     data: { name, email: email.toLowerCase(), passwordHash, role },
   });
